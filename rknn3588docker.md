@@ -12,7 +12,7 @@ app 与服务。Apple Silicon 上 arm64 用户态**原生运行**（无 qemu）�
 
 | | 范围 |
 |---|---|
-| ✅ 模拟 | 应用/用户态层：Debian 系统、systemd 服务、`rauc`/`fw_printenv` 等工具、用户、内核模块树、配置文件 |
+| ✅ 模拟 | 应用/用户态层：Debian 系统、systemd 服务、`rauc`/`fw_printenv`/`busybox` 等工具、用户、内核模块树、配置文件 |
 | ❌ 不模拟 | BootROM / U-Boot / 内核（Docker 共享**宿主内核**）、SD/eMMC 分区、串口、GPU/VPU 等硬件外设、A/B 真实切换 |
 
 适用：调试 app 逻辑、systemd 服务、依赖、脚本、`rauc`/`fw_env` 命令行为。
@@ -83,6 +83,24 @@ docker rm -f rk3588-sim              # 停止并删除
 
 > systemd 模式以 `--privileged --cgroupns=host` + 挂载 `/sys/fs/cgroup` 运行（在 cgroup v2 / colima 下启动 init 所需）。
 
+### 启动时弹窗显示输出（macOS）
+
+**shell 和 `--systemd` 两种模式启动时都会自动弹出一个小 Terminal 窗口**，实时显示容器在屏幕上的输出：
+
+```bash
+./rk3588_docker_simulation/run.sh                    # shell 模式：弹窗镜像 bash 会话输出
+./rk3588_docker_simulation/run.sh --systemd          # systemd 模式：弹窗跟随 journal
+POPUP=0 ./rk3588_docker_simulation/run.sh            # 启动但不弹窗
+./rk3588_docker_simulation/run.sh --popup            # 给已运行的容器单独再开一个弹窗
+```
+
+- 弹窗会**先等待容器就绪**，再按 PID1 是否为 systemd 自动选择跟随方式：
+  - systemd 模式 → `docker exec -it … journalctl -b -f`
+  - shell 模式（PID1=bash）→ `docker logs -f`（镜像交互会话输出）
+- 通过 macOS `osascript` 打开 Terminal.app 窗口，窗口约 680×400 置于屏幕左上。
+- 首次可能需在 **系统设置 → 隐私与安全性 → 自动化** 允许控制 Terminal。
+- 非 macOS 环境自动跳过弹窗，提示改用 `docker logs -f rk3588-sim`。
+
 ---
 
 ## 6. 镜像里做的模拟调整（Dockerfile）
@@ -107,6 +125,7 @@ arch          kernel aarch64 / rootfs arm64   （原生 arm64）
 tooling       rauc 1.8 + /usr/bin/fw_printenv
 rauc conf     compatible=orangepi-5-rk3588s, bootname A/B
 user          orangepi (sudo, dialout)
+busybox       /bin/busybox 可用（用法：busybox <applet>，如 busybox sh / busybox vi）
 modules       /lib/modules/6.12.0-dirty
 systemd 模式   ssh active（is-system-running=degraded，容器内正常）
 ```

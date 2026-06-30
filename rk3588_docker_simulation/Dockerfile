@@ -8,11 +8,13 @@
 FROM rk3588-sim:base
 
 RUN set -eux; \
-    # No serial console / block partitions inside a container:
-    rm -f /etc/systemd/system/getty.target.wants/serial-getty@ttyS2.service; \
+    # No serial console / virtual TTY / block partitions inside a container:
+    rm -f /etc/systemd/system/getty.target.wants/serial-getty@ttyS2.service \
+          /etc/systemd/system/getty.target.wants/getty@tty1.service; \
     sed -i '\#by-partlabel/data#d' /etc/fstab; \
-    # Mask hardware / host-managed units (offline-safe symlink to /dev/null):
-    for u in systemd-networkd.service systemd-networkd.socket systemd-resolved.service rauc.service; do \
+    # Mask hardware / host-managed / console units (offline-safe symlink to /dev/null):
+    for u in systemd-networkd.service systemd-networkd.socket systemd-resolved.service \
+             rauc.service getty@tty1.service console-getty.service; do \
         ln -sf /dev/null "/etc/systemd/system/$u"; \
     done; \
     # NOTE: /etc/resolv.conf is left as-is — Docker bind-mounts its own DNS file

@@ -169,7 +169,7 @@ make INSTALL_MOD_PATH=staging modules_install
 debootstrap --arch=arm64 --variant=minbase \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
   --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,openssh-server,sudo,\
-ca-certificates,e2fsprogs,parted,libubootenv-tool,u-boot-tools,rauc,squashfs-tools,... \
+ca-certificates,e2fsprogs,parted,busybox,libubootenv-tool,u-boot-tools,rauc,squashfs-tools,... \
   bookworm /state/rootfs http://deb.debian.org/debian
 ```
 随后在 chroot 内配置：解压内核模块、放 `/boot`、生成 RAUC 签名密钥与 `/etc/rauc/{system.conf,keyring.pem}`、`/etc/fw_env.config`、`fstab`、networkd、串口 getty、用户。

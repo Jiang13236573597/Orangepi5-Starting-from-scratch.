@@ -32,7 +32,7 @@ rm -rf "$ROOTFS"; mkdir -p "$ROOTFS"
 log "debootstrap ${DEBIAN_SUITE} (arm64, native)"
 debootstrap --arch=arm64 --variant=minbase \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
-  --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,iputils-ping,openssh-server,sudo,ca-certificates,e2fsprogs,parted,nano,less,htop,libubootenv-tool,u-boot-tools,rauc,squashfs-tools \
+  --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,iputils-ping,openssh-server,sudo,ca-certificates,e2fsprogs,parted,nano,less,htop,busybox,libubootenv-tool,u-boot-tools,rauc,squashfs-tools \
   "$DEBIAN_SUITE" "$ROOTFS" "$DEBIAN_MIRROR"
 
 # --- 2) kernel modules + /boot ---
