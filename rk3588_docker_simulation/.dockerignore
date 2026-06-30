@@ -1,0 +1,4 @@
+# Keep the build context tiny — the rootfs is streamed via `docker import`,
+# never copied through the build context.
+*
+!Dockerfile

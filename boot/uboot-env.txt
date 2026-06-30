@@ -1,0 +1,26 @@
+# Orange Pi 5 — U-Boot default environment for A/B boot (RAUC-managed).
+# Compiled into a U-Boot env image and written raw to the SD at ENV_OFFSET (P4).
+# Lines starting with '#' and blank lines are stripped before mkenvimage.
+# At runtime RAUC updates BOOT_ORDER / BOOT_<slot>_LEFT via fw_setenv (libubootenv).
+#
+# Slot map:  A -> partition 1 (rootfs_a),  B -> partition 2 (rootfs_b)
+# SD on RK3588S enumerates as mmc 1 (U-Boot) / mmcblk1 (Linux) when eMMC is mmc 0.
+
+baudrate=1500000
+fdtfile=rk3588s-orangepi-5.dtb
+mmcdev=1
+console=ttyS2,1500000n8
+kernel_addr_r=0x02080000
+fdt_addr_r=0x0a100000
+ramdisk_addr_r=0x0a200000
+
+BOOT_ORDER=A B
+BOOT_A_LEFT=3
+BOOT_B_LEFT=3
+
+slot_boot=ext4load mmc ${mmcdev}:${slot_part} ${kernel_addr_r} /boot/Image && ext4load mmc ${mmcdev}:${slot_part} ${fdt_addr_r} /boot/${fdtfile} && setenv bootargs console=${console} earlycon root=/dev/mmcblk${mmcdev}p${slot_part} rootfstype=ext4 rootwait rw && booti ${kernel_addr_r} - ${fdt_addr_r}
+
+ab_select=for BOOT_SLOT in ${BOOT_ORDER}; do if test "x${BOOT_SLOT}" = "xA"; then if test ${BOOT_A_LEFT} -gt 0; then setexpr BOOT_A_LEFT ${BOOT_A_LEFT} - 1; setenv slot_part 1; saveenv; echo "Boot slot A, ${BOOT_A_LEFT} attempts left"; run slot_boot; fi; elif test "x${BOOT_SLOT}" = "xB"; then if test ${BOOT_B_LEFT} -gt 0; then setexpr BOOT_B_LEFT ${BOOT_B_LEFT} - 1; setenv slot_part 2; saveenv; echo "Boot slot B, ${BOOT_B_LEFT} attempts left"; run slot_boot; fi; fi; done; echo "No bootable slot left - resetting"; reset
+
+bootcmd=run ab_select
+bootdelay=1

@@ -1,0 +1,12 @@
+# Build artifacts and downloads — never commit these.
+/downloads/
+/build/
+/output/
+*.img
+*.img.xz
+*.log
+
+# Secrets (RAUC signing keys, passwords)
+/rauc/cert/*.key
+/rauc/cert/*.pem
+*.secret
