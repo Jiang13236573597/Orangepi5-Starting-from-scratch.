@@ -1,0 +1,6 @@
+#!/bin/sh
+# Minimal example RK3588 app — prints a heartbeat to stdout (-> journal).
+while true; do
+  echo "[hello-app] alive on $(uname -n) at $(date -Is)"
+  sleep 10
+done

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # P5: build a signed RAUC update bundle (.raucb) from the staged rootfs.
 # Installing it on the target writes the rootfs to the inactive A/B slot.
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/lib.sh"
 
 ROOTFS="${STATE_DIR}/rootfs"
 BDIR="${STATE_DIR}/bundle"
-CERT="${ROOT_DIR}/rauc/cert/ca.cert.pem"
-KEY="${ROOT_DIR}/rauc/cert/ca.key.pem"
+CERT="${ROOT_DIR}/build/certs/ca.cert.pem"
+KEY="${ROOT_DIR}/build/certs/ca.key.pem"
 BUNDLE="${OUT_DIR}/orangepi5-update.raucb"
 VERSION="${BUNDLE_VERSION:-$(date +%Y.%m.%d)-1}"
 
 [ -d "$ROOTFS" ] || die "Run P3 first (missing $ROOTFS)"
-[ -f "$CERT" ] && [ -f "$KEY" ] || die "Missing RAUC keys (run P3 to generate rauc/cert/)"
+[ -f "$CERT" ] && [ -f "$KEY" ] || die "Missing RAUC keys (run the rootfs part to generate build/certs/)"
 command -v rauc >/dev/null || die "rauc not found in container"
 
 rm -rf "$BDIR"; mkdir -p "$BDIR"

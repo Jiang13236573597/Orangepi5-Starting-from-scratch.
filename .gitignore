@@ -1,12 +1,12 @@
-# Build artifacts and downloads — never commit these.
-/downloads/
-/build/
+# Build artifacts — never commit these.
+/.cache/
 /output/
 *.img
 *.img.xz
 *.log
+*.DS_Store
 
-# Secrets (RAUC signing keys, passwords)
-/rauc/cert/*.key
-/rauc/cert/*.pem
+# Secrets (RAUC signing keys/certs, passwords)
+/build/certs/*.key
+/build/certs/*.pem
 *.secret

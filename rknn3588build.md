@@ -93,6 +93,22 @@ debootstrap 1.0.134   rauc 1.11.3   nproc 6
 # 编译类（P1/P2）—— 普通文件，virtiofs 即可
 docker run --rm -v "$PWD":/work -w /work opi5-build bash -lc '...'
 
+e.g.
+docker run --name opi5_build --rm -it -v "$PWD":/work -w /work opi5-build:latest bash
+docker run --rm -v "$PWD":/work -w /work opi5-build bash -lc '
+echo "=== build.sh env ===";
+./scripts/build.sh env;
+echo "=== toolchain ===";
+echo "native gcc target: $(gcc -dumpmachine)";
+echo "native gcc: $(gcc --version | head -1)";
+echo "cross gcc: $(aarch64-linux-gnu-gcc --version | head -1)";
+echo "make: $(make --version | head -1)";
+echo "dtc: $(dtc --version)";
+echo "debootstrap: $(debootstrap --version)";
+echo "rauc: $(rauc --version)";
+echo "nproc: $(nproc)";
+'
+
 # rootfs/镜像类（P3/P4/P5）—— 需命名卷；P3 还需 --privileged（chroot/挂载）
 docker run --rm --privileged -e STATE_DIR=/state -v opi5-state:/state \
   -v "$PWD":/work -w /work opi5-build bash -lc '...'
@@ -105,19 +121,25 @@ docker run --rm --privileged -e STATE_DIR=/state -v opi5-state:/state \
 ```
 orangepi/
 ├── config.env                  # 单一配置源：版本/分区/偏移
-├── docker/Dockerfile           # ubuntu:24.04 构建环境 + debian-archive-keyring
-├── boot/uboot-env.txt          # A/B 启动 env（BOOT_ORDER/BOOT_x_LEFT + 回滚）
-├── scripts/
-│   ├── lib.sh                  # 公共函数 + 加载 config + STATE_DIR
-│   ├── build.sh                # 编排器：env|bootloader|kernel|rootfs|image|rauc|all
-│   └── phases/
-│       ├── 10-bootloader.sh    # P1
-│       ├── 20-kernel.sh        # P2
-│       ├── 30-rootfs.sh        # P3
-│       ├── 40-image.sh         # P4
-│       └── 50-rauc.sh          # P5
-├── rauc/cert/                  # RAUC 签名密钥（gitignore，勿泄露）
-├── downloads/ build/ output/   # 源码/中间产物/最终镜像（gitignore）
+├── bootloader/build.sh         # ① DDR(rkbin) + TF-A BL31 -> .cache/firmware/
+├── uboot/                      # ② U-Boot(env-in-MMC)
+│   ├── build.sh                #    -> output/{idbloader.img,u-boot.itb}
+│   └── env/uboot-env.txt       #    A/B 启动 env（BOOT_ORDER/BOOT_x_LEFT + 回滚）
+├── kernel/build.sh             # ③ Image + dtb + modules
+├── rootfs/build.sh             # ④ Debian(debootstrap) -> 命名卷 rootfs
+├── app/                        # ⑤ 应用
+│   ├── apps/<name>/{bin,*.service,overlay}
+│   ├── install-apps.sh         #    把 apps/* 装进 rootfs
+│   └── README.md
+├── build/                      # ⑥ 编排 + 集成 + 容器 + 证书
+│   ├── build.sh                #    编排器：env|bootloader|uboot|kernel|rootfs|app|image|rauc|all
+│   ├── lib.sh                  #    公共函数 + 加载 config + STATE_DIR
+│   ├── image.sh  rauc.sh       #    GPT A/B 镜像组装 / RAUC 升级包
+│   ├── docker/Dockerfile       #    ubuntu:24.04 构建环境 + debian-archive-keyring
+│   └── certs/                  #    RAUC 签名密钥（gitignore，勿泄露）
+├── rk3588_docker_simulation/   # app 层 Docker 模拟（调试）
+├── output/                     # 最终镜像/包（gitignore）
+└── .cache/                     # 源码检出 + 中间产物（gitignore）
 ```
 
 ### 关键配置（config.env 摘录）
@@ -133,12 +155,15 @@ ROOTFS_SIZE_MIB=4096           IMAGE_SIZE_MIB=14800
 
 ## 6. 分阶段构建
 
-一键全量：`./scripts/build.sh all`（容器内）。各阶段说明如下。
+一键全量：`./build/build.sh all`（容器内）。各部分说明如下。
 
-### Phase 1 — Bootloader  `./scripts/build.sh bootloader`
+### ① bootloader  `./build/build.sh bootloader`
 1. 拉取 **rkbin**，定位 DDR TPL blob（`lp5_2400MHz`，`v*` 排除 `eyescan` 调试版）。
 2. 拉取并编译 **mainline TF-A**（`make PLAT=rk3588 bl31`）得到 `bl31.elf`。
-3. 拉取 **U-Boot**，`make orangepi-5-rk3588s_defconfig`，**叠加 env-in-MMC 配置**后编译：
+- **产物**：`.cache/firmware/{ddr.bin, bl31.elf}`（交给 uboot 部分）
+
+### ② uboot  `./build/build.sh uboot`
+拉取 **U-Boot**，`make orangepi-5-rk3588s_defconfig`，**叠加 env-in-MMC 配置**后编译：
    ```
    CONFIG_ENV_IS_IN_MMC=y  CONFIG_ENV_OFFSET=0xE00000  CONFIG_ENV_SIZE=0x8000
    CONFIG_SYS_MMC_ENV_DEV=1  CONFIG_CMD_SAVEENV=y  CONFIG_CMD_SETEXPR=y  CONFIG_FS_EXT4=y
@@ -147,7 +172,7 @@ ROOTFS_SIZE_MIB=4096           IMAGE_SIZE_MIB=14800
 - **产物**：`output/idbloader.img`（196K）、`output/u-boot.itb`（1.1M）
 - OP-TEE（tee-os / BL32）为**可选**，缺失不影响启动。
 
-### Phase 2 — Kernel  `./scripts/build.sh kernel`
+### ③ kernel  `./build/build.sh kernel`
 ```bash
 make defconfig
 # 叠加：ext4 / squashfs / overlay / loop（RAUC 与 rootfs 需要）
@@ -164,7 +189,7 @@ make INSTALL_MOD_PATH=staging modules_install
 | `MMC_SDHCI_OF_DWCMSHC` | `=y` | eMMC 控制器内建 ✓ |
 | `DWMAC_ROCKCHIP` / `STMMAC_ETH` | `=m` | 网卡为模块，从 rootfs 加载（不影响本地 root 启动） |
 
-### Phase 3 — RootFS  `./scripts/build.sh rootfs`（需 `--privileged` + 命名卷）
+### ④ rootfs  `./build/build.sh rootfs`（需 `--privileged` + 命名卷）
 ```bash
 debootstrap --arch=arm64 --variant=minbase \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
@@ -182,20 +207,23 @@ ca-certificates,e2fsprogs,parted,busybox,libubootenv-tool,u-boot-tools,rauc,squa
   [slot.rootfs.1] device=/dev/disk/by-partlabel/rootfs_b  type=ext4  bootname=B
   ```
 
-### Phase 4 — 镜像组装  `./scripts/build.sh image`（命名卷，无需 privileged）
+### ⑤ app  `./build/build.sh app`
+把 `app/apps/<name>/` 安装进 rootfs（`bin/*`→`/usr/local/bin`、`*.service`→开机自启、`overlay/`→根叠加）。示例 `app/apps/hello/` 每 10s 向 journal 打印心跳。顺序 `rootfs → app → image`。
+
+### ⑥ image（build 部分）  `./build/build.sh image`（命名卷，无需 privileged）
 全程**不用 loop 设备**：
 1. `truncate` + `mke2fs -F -t ext4 -d /state/rootfs` 直接从目录构建 `rootfs_a.ext4`。
-2. `build/u-boot/tools/mkenvimage` 把 `boot/uboot-env.txt` 编译成 env 镜像。
+2. `.cache/u-boot/tools/mkenvimage` 把 `uboot/env/uboot-env.txt` 编译成 env 镜像。
 3. `truncate` 空盘 → `sgdisk` 建 GPT（rootfs_a / rootfs_b / data，设 PARTLABEL）。
 4. `dd` 写入 idbloader@s64、u-boot.itb@s16384、env@0xE00000、rootfs_a@p1（`conv=notrunc,sparse`）。
 5. `xz -T0` 压缩到 `output/`。
 - **产物**：`output/orangepi5-ab.img.xz`（**131M**，14.8GB 稀疏镜像）
 
-### Phase 5 — RAUC 升级包  `./scripts/build.sh rauc`
+### ⑦ rauc（build 部分）  `./build/build.sh rauc`
 ```bash
 tar --numeric-owner --xattrs -C /state/rootfs -cf rootfs.tar .
 # manifest.raucm: compatible=orangepi-5-rk3588s, format=plain, image.rootfs=rootfs.tar
-rauc bundle --cert=rauc/cert/ca.cert.pem --key=rauc/cert/ca.key.pem bundle/ output/...raucb
+rauc bundle --cert=build/certs/ca.cert.pem --key=build/certs/ca.key.pem bundle/ output/...raucb
 ```
 - **产物**：`output/orangepi5-update.raucb`（**179M**），验签结果：
   ```
@@ -214,7 +242,7 @@ rauc bundle --cert=rauc/cert/ca.cert.pem --key=rauc/cert/ca.key.pem bundle/ outp
 | `orangepi5-update.raucb` | 179M | **签名 OTA 升级包** |
 | `idbloader.img` / `u-boot.itb` | 196K / 1.1M | bootloader |
 | `kernel/Image` `kernel/*.dtb` `kernel/modules.tar.gz` | 44M / 75K / 84M | 内核 |
-| `rauc/cert/{ca.cert.pem, ca.key.pem}` | — | 签名密钥（勿泄露） |
+| `build/certs/{ca.cert.pem, ca.key.pem}` | — | 签名密钥（勿泄露） |
 
 ### 镜像结构验证（已通过）
 | 检查 | 结果 |
@@ -250,7 +278,7 @@ fw_printenv BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
 ```
 
 ### 首启需重点核对
-1. **SD 设备号**：env 假定 SD = `mmcblk1`（U-Boot `mmc 1`）。若 root 挂载失败，改 `boot/uboot-env.txt` 的 `mmcdev` 与 rootfs 内 `/etc/fw_env.config`，重跑 P4。
+1. **SD 设备号**：env 假定 SD = `mmcblk1`（U-Boot `mmc 1`）。若 root 挂载失败，改 `uboot/env/uboot-env.txt` 的 `mmcdev` 与 rootfs 内 `/etc/fw_env.config`，重跑 image。
 2. **`saveenv` 是否成功**：`CONFIG_SYS_MMC_ENV_DEV=1` 须与实际 SD 设备一致，否则 A/B 计数无法持久化。
 
 ---
@@ -284,6 +312,6 @@ fw_printenv BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
 
 ## 11. 安全说明
 
-- `rauc/cert/ca.key.pem` 为**签名私钥**，已 `.gitignore`，**切勿提交或泄露**；生产环境应使用受保护的 CA 与 HSM。
+- `build/certs/ca.key.pem` 为**签名私钥**，已 `.gitignore`，**切勿提交或泄露**；生产环境应使用受保护的 CA 与 HSM。
 - 默认登录 `orangepi/orangepi` 仅为开发默认值，**首次登录强制改密**，root 账户锁定；量产前应改用密钥登录并移除默认密码。
 - debootstrap 已启用 Debian 归档**签名校验**，保证软件包供应链完整性。

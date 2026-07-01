@@ -1,0 +1,10 @@
+[Unit]
+Description=RK3588 example app (hello)
+After=multi-user.target
+
+[Service]
+ExecStart=/usr/local/bin/hello
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

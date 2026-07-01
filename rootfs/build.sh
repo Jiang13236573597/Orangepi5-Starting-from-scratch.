@@ -2,11 +2,11 @@
 # P3: Debian (bookworm, arm64) rootfs via debootstrap.
 # Produces a configured staging tree at build/rootfs (consumed by P4/P5).
 # MUST run as root inside a --privileged opi5-build container (chroot + bind mounts).
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/../build/lib.sh"
 
 ROOTFS="${STATE_DIR}/rootfs"   # on a real Linux fs (Docker volume), not virtiofs
 KOUT="${OUT_DIR}/kernel"
-CERT_DIR="${ROOT_DIR}/rauc/cert"
+CERT_DIR="${ROOT_DIR}/build/certs"
 
 [ -f "$KOUT/modules.tar.gz" ] || die "Run P2 first (missing $KOUT/modules.tar.gz)"
 [ -f "$KOUT/Image" ]         || die "Run P2 first (missing $KOUT/Image)"
@@ -45,7 +45,7 @@ cp -f "$KOUT/$DTB_NAME" "$ROOTFS/boot/$DTB_NAME"
 # --- 3) RAUC dev keys (idempotent) + on-target config ---
 mkdir -p "$CERT_DIR"
 if [ ! -f "$CERT_DIR/ca.cert.pem" ]; then
-  log "Generating RAUC dev signing key/cert -> rauc/cert/"
+  log "Generating RAUC dev signing key/cert -> build/certs/"
   openssl req -x509 -newkey rsa:4096 -nodes \
     -keyout "$CERT_DIR/ca.key.pem" -out "$CERT_DIR/ca.cert.pem" \
     -subj "/O=OrangePi5/CN=OrangePi5 RAUC Dev" -days 3650 2>/dev/null

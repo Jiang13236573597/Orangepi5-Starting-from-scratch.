@@ -3,16 +3,16 @@
 #   raw  : idbloader @ s64, u-boot.itb @ s16384, U-Boot env @ ENV_OFFSET
 #   GPT  : rootfs_a (populated), rootfs_b (empty -> filled by RAUC), data (makefs on 1st boot)
 # Output: output/<IMAGE_NAME>.xz  (raw image kept in the state volume)
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/lib.sh"
 
 ROOTFS="${STATE_DIR}/rootfs"
 WORK="${STATE_DIR}/image"
 IMG="${WORK}/${IMAGE_NAME}"
 ROOTFS_A="${WORK}/rootfs_a.ext4"
-ENVTXT="${ROOT_DIR}/boot/uboot-env.txt"
+ENVTXT="${ROOT_DIR}/uboot/env/uboot-env.txt"
 
 for f in "$OUT_DIR/idbloader.img" "$OUT_DIR/u-boot.itb" "$ENVTXT"; do
-  [ -f "$f" ] || die "Missing input: $f (run P1 first / check boot/uboot-env.txt)"
+  [ -f "$f" ] || die "Missing input: $f (run the uboot part / check uboot/env/uboot-env.txt)"
 done
 [ -d "$ROOTFS" ] || die "Run P3 first (missing $ROOTFS; mount the opi5-state volume)"
 

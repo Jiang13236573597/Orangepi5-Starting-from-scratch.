@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # P2: Linux kernel (mainline) — Image + DTB + modules.
 # Outputs: output/kernel/{Image, <dtb>, modules.tar.gz, kernel-release.txt}
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/../build/lib.sh"
 
 KDIR="${BUILD_DIR}/linux"
 KOUT="${OUT_DIR}/kernel"
