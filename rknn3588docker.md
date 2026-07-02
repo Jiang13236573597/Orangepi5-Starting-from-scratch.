@@ -110,10 +110,10 @@ POPUP=0 ./rk3588_docker_simulation/run.sh            # 启动但不弹窗
 | 删除 `serial-getty@ttyS2` | 容器内无串口设备 |
 | 删除 `/etc/fstab` 中 data 分区项 | 容器内无该块设备（原 `nofail` 也不会阻塞） |
 | `mask` `systemd-networkd`/`systemd-resolved`/`rauc`（→ `/dev/null`） | 网络/DNS 交给 Docker；RAUC 无真实 A/B 槽 |
-| 解锁 root + dev 密码 `rk3588`，清除 `orangepi` 强制改密 | 便于调试登录 |
+| 凭据沿用 rootfs（用户 `kaijjian`、root 密码），不再覆盖 | 与设备一致 |
 | `/etc/resolv.conf` 不动 | Docker 运行时会 bind-mount 自己的 DNS 覆盖该路径 |
 
-> 默认登录：容器内 `docker exec`/shell 即 **root**；如需用户登录，`orangepi/orangepi`，root 密码 `rk3588`（仅开发用）。
+> 默认登录：容器内 `docker exec`/shell 即 **root**；SSH/用户登录 `kaijjian/123456`（sudo），root 密码 `3597`（仅开发用，与设备一致）。
 
 ---
 

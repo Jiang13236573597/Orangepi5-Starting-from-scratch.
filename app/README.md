@@ -8,10 +8,14 @@
 
 ```
 apps/myapp/
-├── bin/<exe>         # -> /usr/local/bin/（自动 +x）
-├── myapp.service     # -> /etc/systemd/system/ 并开机自启
-└── overlay/          # 可选：原样叠加到 rootfs 根（如 etc/myapp/...）
+├── bin/<exe>          # -> /usr/local/bin/（自动 +x）
+├── myapp.service      # -> /etc/systemd/system/ 并开机自启
+├── requirements.txt   # 可选：uv 在 /opt/myapp/venv 预装 Python 依赖
+└── overlay/           # 可选：原样叠加到 rootfs 根（如 opt/myapp/app.py、etc/myapp/...）
 ```
+
+> 带 `requirements.txt` 的 app：`install-apps.sh` 会在 chroot 里用 **uv** 建 `/opt/<name>/venv`
+> 并预装依赖（需 rootfs 内已有 uv + python3，`./build.sh app` 自动带 `--privileged`）。
 
 ## 安装进系统
 
@@ -27,9 +31,17 @@ apps/myapp/
 ## 示例
 
 `apps/hello/` 每 10 秒向 journal 打印心跳，可在 docker 模拟里观察：
-
 ```bash
 ./build/build.sh app
 ./rk3588_docker_simulation/build.sh        # 重建模拟镜像（含 hello）
 ./rk3588_docker_simulation/run.sh --systemd # 弹窗中可见 [hello-app] alive ...
 ```
+
+### otaweb（OTA Web 升级）
+
+`apps/otaweb/` 是一个 **Python(Flask+waitress)** 服务，开机自启，听 `:10005`：
+- `http://<板子IP>:10005/update`：上传 `.raucb` 升级包网页（触发 A/B 升级）
+- REST：`GET /api/status`、`POST /api/update`、`GET /health`
+
+依赖由 `requirements.txt` 声明，构建时 uv 预装到 `/opt/otaweb/venv`；
+服务 `ExecStart=/opt/otaweb/venv/bin/python /opt/otaweb/app.py`。

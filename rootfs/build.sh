@@ -12,7 +12,8 @@ CERT_DIR="${ROOT_DIR}/build/certs"
 [ -f "$KOUT/Image" ]         || die "Run P2 first (missing $KOUT/Image)"
 KREL="$(cat "$KOUT/kernel-release.txt")"
 DTB_NAME="$(basename "$KERNEL_DTB")"
-: "${ROOTFS_PASSWORD:=orangepi}"   # DEV default — overridable via env; forced change at first login.
+: "${ROOTFS_PASSWORD:=123456}"     # login user (kaijjian) password — dev default, override via env
+: "${ROOT_PASSWORD:=3597}"         # root password — dev default, override via env
 
 command -v debootstrap >/dev/null || die "debootstrap missing (run inside opi5-build container)"
 [ "$(id -u)" -eq 0 ] || die "P3 must run as root in a --privileged container"
@@ -32,7 +33,7 @@ rm -rf "$ROOTFS"; mkdir -p "$ROOTFS"
 log "debootstrap ${DEBIAN_SUITE} (arm64, native)"
 debootstrap --arch=arm64 --variant=minbase \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
-  --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,iputils-ping,openssh-server,sudo,ca-certificates,e2fsprogs,parted,nano,less,htop,busybox,libubootenv-tool,u-boot-tools,rauc,squashfs-tools \
+  --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,iputils-ping,openssh-server,sudo,ca-certificates,e2fsprogs,parted,cloud-guest-utils,python3,python3-venv,nano,less,htop,busybox,libubootenv-tool,u-boot-tools,rauc,squashfs-tools \
   "$DEBIAN_SUITE" "$ROOTFS" "$DEBIAN_MIRROR"
 
 # --- 2) kernel modules + /boot ---
@@ -41,6 +42,12 @@ tar -C "$ROOTFS" -xzf "$KOUT/modules.tar.gz"
 install -d "$ROOTFS/boot"
 cp -f "$KOUT/Image" "$ROOTFS/boot/Image"
 cp -f "$KOUT/$DTB_NAME" "$ROOTFS/boot/$DTB_NAME"
+
+# --- 2b) uv (fast Python package manager) for app venvs ---
+log "Installing uv (aarch64 standalone) into rootfs"
+curl -fsSL https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-unknown-linux-gnu.tar.gz \
+  | tar -xz -C "$ROOTFS/usr/local/bin" --strip-components=1
+[ -x "$ROOTFS/usr/local/bin/uv" ] || die "uv install failed (network?)"
 
 # --- 3) RAUC dev keys (idempotent) + on-target config ---
 mkdir -p "$CERT_DIR"
@@ -96,6 +103,46 @@ cat > "$ROOTFS/etc/fstab" <<EOF
 EOF
 install -d "$ROOTFS/data"
 
+# First boot: grow the data partition + fs to fill the whole disk (any card size).
+install -d "$ROOTFS/usr/local/sbin"
+cat > "$ROOTFS/usr/local/sbin/grow-data" <<'GROW'
+#!/bin/sh
+# Grow the 'data' partition to fill the whole disk, then its ext4 fs. Idempotent.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+udevadm settle --timeout=10 2>/dev/null || true
+DATA=/dev/disk/by-partlabel/data
+[ -e "$DATA" ] || exit 0
+DEV=$(readlink -f "$DATA")
+case "$DEV" in
+  *[0-9]p[0-9]*) DISK="${DEV%p*}"; PART="${DEV##*p}" ;;
+  *)             PART=$(printf '%s' "$DEV" | sed 's/.*[^0-9]\([0-9]\{1,\}\)$/\1/'); DISK="${DEV%"$PART"}" ;;
+esac
+[ -b "$DISK" ] && [ -n "$PART" ] || exit 0
+if command -v growpart >/dev/null 2>&1; then
+  growpart "$DISK" "$PART" 2>/dev/null || true
+  udevadm settle --timeout=10 2>/dev/null || true
+fi
+blkid "$DATA" >/dev/null 2>&1 && resize2fs "$DATA" 2>/dev/null || true
+exit 0
+GROW
+chmod 755 "$ROOTFS/usr/local/sbin/grow-data"
+cat > "$ROOTFS/etc/systemd/system/grow-data.service" <<EOF
+[Unit]
+Description=Grow the data partition + filesystem to fill the disk
+DefaultDependencies=no
+Conflicts=shutdown.target
+After=systemd-udevd.service
+Before=local-fs-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/grow-data
+
+[Install]
+WantedBy=local-fs-pre.target
+EOF
+
 install -d "$ROOTFS/etc/systemd/network"
 cat > "$ROOTFS/etc/systemd/network/10-wired.network" <<EOF
 [Match]
@@ -114,11 +161,12 @@ mount --bind /dev/pts  "$ROOTFS/dev/pts"
 chroot "$ROOTFS" /bin/bash -e <<CHROOT
 useradd -m -s /bin/bash -G sudo,dialout "$ROOTFS_USER"
 echo "$ROOTFS_USER:$ROOTFS_PASSWORD" | chpasswd
-chage -d 0 "$ROOTFS_USER"            # force password change at first login
-passwd -l root                        # lock root
-systemctl enable ssh systemd-networkd systemd-resolved
+echo "root:$ROOT_PASSWORD" | chpasswd  # set + unlock root password
+systemctl enable ssh                   # OpenSSH server: auto-start on boot
+systemctl enable systemd-networkd systemd-resolved
 systemctl enable serial-getty@ttyS2.service
 systemctl enable rauc.service 2>/dev/null || true
+systemctl enable grow-data.service
 depmod -a "$KREL"
 CHROOT
 
@@ -128,4 +176,4 @@ rm -rf "$ROOTFS"/var/lib/apt/lists/* "$ROOTFS"/var/cache/apt/archives/*.deb "$RO
 
 cleanup
 log "RootFS staged at: $ROOTFS  ($(du -sh "$ROOTFS" 2>/dev/null | awk '{print $1}'))"
-log "P3 complete. Login: ${ROOTFS_USER}/${ROOTFS_PASSWORD} (change at first login); root locked."
+log "P3 complete. SSH login: ${ROOTFS_USER}/${ROOTFS_PASSWORD} (sudo); root password set."

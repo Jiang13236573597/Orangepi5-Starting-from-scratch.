@@ -19,10 +19,9 @@ RUN set -eux; \
     done; \
     # NOTE: /etc/resolv.conf is left as-is — Docker bind-mounts its own DNS file
     # onto that path at run time, which shadows the rootfs symlink automatically.
-    # Convenience for debugging: unlock root with a dev password and drop the
-    # forced first-login password change on the orangepi user.
-    echo 'root:rk3588' | chpasswd; passwd -u root || true; \
-    chage -d "$(date +%F)" orangepi || true
+    # Credentials (user kaijjian + root password) come from the rootfs build, so
+    # the simulation matches the device — nothing to override here.
+    true
 ENV container=docker
 STOPSIGNAL SIGRTMIN+3
 CMD ["/bin/bash"]

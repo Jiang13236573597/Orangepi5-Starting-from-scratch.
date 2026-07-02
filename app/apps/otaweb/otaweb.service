@@ -1,0 +1,13 @@
+[Unit]
+Description=Orange Pi 5 OTA web updater (http://<ip>:10005/update)
+After=network-online.target rauc.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/otaweb/venv/bin/python /opt/otaweb/app.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
