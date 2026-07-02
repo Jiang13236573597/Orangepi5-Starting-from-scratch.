@@ -33,7 +33,7 @@ rm -rf "$ROOTFS"; mkdir -p "$ROOTFS"
 log "debootstrap ${DEBIAN_SUITE} (arm64, native)"
 debootstrap --arch=arm64 --variant=minbase \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
-  --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,iputils-ping,openssh-server,sudo,ca-certificates,e2fsprogs,parted,cloud-guest-utils,python3,python3-venv,nano,less,htop,busybox,libubootenv-tool,u-boot-tools,rauc,squashfs-tools \
+  --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,iputils-ping,net-tools,openssh-server,sudo,ca-certificates,curl,wget,e2fsprogs,parted,cloud-guest-utils,python3,python3-venv,procps,pciutils,usbutils,nano,vim,less,htop,busybox,libubootenv-tool,u-boot-tools,rauc,squashfs-tools \
   "$DEBIAN_SUITE" "$ROOTFS" "$DEBIAN_MIRROR"
 
 # --- 2) kernel modules + /boot ---
@@ -85,7 +85,7 @@ ENV_OFF_HEX="$(printf '0x%X' "$ENV_OFFSET_BYTES")"
 ENV_SZ_HEX="$(printf '0x%X' "$ENV_SIZE_BYTES")"
 cat > "$ROOTFS/etc/fw_env.config" <<EOF
 # Device        Offset          Env size
-/dev/mmcblk1    ${ENV_OFF_HEX}  ${ENV_SZ_HEX}
+/dev/mmcblk0    ${ENV_OFF_HEX}  ${ENV_SZ_HEX}
 EOF
 
 # --- 4) system configuration (offline) ---
@@ -143,6 +143,24 @@ ExecStart=/usr/local/sbin/grow-data
 WantedBy=local-fs-pre.target
 EOF
 
+# Mark the current A/B slot good on every successful boot so the U-Boot
+# BOOT_<slot>_LEFT counter is reset (otherwise the board rolls back / bricks
+# after a few reboots). Uses RAUC's uboot backend (needs fw_env.config above).
+cat > "$ROOTFS/etc/systemd/system/rauc-mark-good.service" <<EOF
+[Unit]
+Description=Mark current A/B boot slot good (reset U-Boot BOOT_x_LEFT)
+After=rauc.service
+Wants=rauc.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/rauc status mark-good
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 install -d "$ROOTFS/etc/systemd/network"
 cat > "$ROOTFS/etc/systemd/network/10-wired.network" <<EOF
 [Match]
@@ -167,6 +185,7 @@ systemctl enable systemd-networkd systemd-resolved
 systemctl enable serial-getty@ttyS2.service
 systemctl enable rauc.service 2>/dev/null || true
 systemctl enable grow-data.service
+systemctl enable rauc-mark-good.service
 depmod -a "$KREL"
 CHROOT
 

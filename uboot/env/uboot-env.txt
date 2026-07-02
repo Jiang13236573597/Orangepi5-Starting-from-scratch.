@@ -4,11 +4,11 @@
 # At runtime RAUC updates BOOT_ORDER / BOOT_<slot>_LEFT via fw_setenv (libubootenv).
 #
 # Slot map:  A -> partition 1 (rootfs_a),  B -> partition 2 (rootfs_b)
-# SD on RK3588S enumerates as mmc 1 (U-Boot) / mmcblk1 (Linux) when eMMC is mmc 0.
+# SD on this board (no eMMC) is mmc 0 (U-Boot) / mmcblk0 (Linux); DT alias mmc0 = &sdmmc.
 
 baudrate=1500000
 fdtfile=rk3588s-orangepi-5.dtb
-mmcdev=1
+mmcdev=0
 console=ttyS2,1500000n8
 kernel_addr_r=0x02080000
 fdt_addr_r=0x0a100000

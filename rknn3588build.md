@@ -173,7 +173,7 @@ ROOTFS_SIZE_MIB=2048           IMAGE_SIZE_MIB=4608     # 紧凑镜像~4.5GB，da
 拉取 **U-Boot**，`make orangepi-5-rk3588s_defconfig`，**叠加 env-in-MMC 配置**后编译：
    ```
    CONFIG_ENV_IS_IN_MMC=y  CONFIG_ENV_OFFSET=0xE00000  CONFIG_ENV_SIZE=0x8000
-   CONFIG_SYS_MMC_ENV_DEV=1  CONFIG_CMD_SAVEENV=y  CONFIG_CMD_SETEXPR=y  CONFIG_FS_EXT4=y
+   CONFIG_SYS_MMC_ENV_DEV=0  CONFIG_CMD_SAVEENV=y  CONFIG_CMD_SETEXPR=y  CONFIG_FS_EXT4=y
    make BL31=bl31.elf ROCKCHIP_TPL=rk3588_ddr_*.bin
    ```
 - **产物**：`output/idbloader.img`（196K）、`output/u-boot.itb`（1.1M）
@@ -310,7 +310,7 @@ docker run --rm -v "$PWD":/work -w /work opi5-build \
 3. `scripts/config` 叠加 **env-in-MMC**（让 `saveenv` 能持久化 A/B 状态）：
    - `-e ENV_IS_IN_MMC` / `-d ENV_IS_NOWHERE`：env 存 SD/eMMC。
    - `--set-val ENV_OFFSET 0xE00000` `ENV_SIZE 0x8000`：env 位置/大小（须与镜像一致）。
-   - `--set-val SYS_MMC_ENV_DEV 1`：env 所在 mmc 设备号（SD=1）。
+   - `--set-val SYS_MMC_ENV_DEV 0`：env 所在 mmc 设备号（**本板 SD=0**，无 eMMC，DTS `mmc0 = &sdmmc`）。
    - `-e CMD_EXT4 -e FS_EXT4`（`ext4load` 读内核）、`-e CMD_SETEXPR`（A/B 脚本做减法）、`-e CMD_SAVEENV`（持久化命令）。
 4. `make olddefconfig` 固化配置。
 5. `make -j$NPROC BL31=.../bl31.elf ROCKCHIP_TPL=.../ddr.bin`：binman 组装
@@ -449,8 +449,9 @@ fw_printenv BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
 ```
 
 ### 首启需重点核对
-1. **SD 设备号**：env 假定 SD = `mmcblk1`（U-Boot `mmc 1`）。若 root 挂载失败，改 `uboot/env/uboot-env.txt` 的 `mmcdev` 与 rootfs 内 `/etc/fw_env.config`，重跑 image。
-2. **`saveenv` 是否成功**：`CONFIG_SYS_MMC_ENV_DEV=1` 须与实际 SD 设备一致，否则 A/B 计数无法持久化。
+1. **SD 设备号 = 0（已上板确认）**：本板无 eMMC，DTS `mmc0 = &sdmmc`，故 SD 在 U-Boot 为 `mmc 0`、Linux 为 `mmcblk0`。三处必须一致：`uboot/build.sh` 的 `SYS_MMC_ENV_DEV=0`、`uboot/env/uboot-env.txt` 的 `mmcdev=0`、rootfs `/etc/fw_env.config` 的 `/dev/mmcblk0`。若设成 1 → U-Boot `MMC Device 1 not found` → 回落默认 distro 启动 → `Boot failed (err=-14)`。
+2. **`saveenv` 是否成功**：`CONFIG_SYS_MMC_ENV_DEV=0` 须与实际 SD 设备一致，否则 A/B 计数无法持久化。
+3. **板载 SPI 残留引导**：若 BootROM 从 SPI 的厂商 bootloader（如 `U-Boot SPL 2017.09-orangepi`）启动，它会再从 SD 的 `0x4000` 扇区加载我们的 `u-boot.itb`，链路仍可用；如需纯 SD 启动可擦除 SPI。
 
 ---
 

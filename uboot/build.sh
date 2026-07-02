@@ -20,12 +20,12 @@ make -C "$UBOOT_DIR" CROSS_COMPILE="$CROSS_COMPILE" "$UBOOT_DEFCONFIG"
 # (BOOT_ORDER / BOOT_x_LEFT) that RAUC manages. Offsets come from config.env.
 ENV_OFF_HEX="$(printf '0x%X' "$ENV_OFFSET_BYTES")"
 ENV_SZ_HEX="$(printf '0x%X' "$ENV_SIZE_BYTES")"
-log "Enabling env-in-MMC (offset ${ENV_OFF_HEX}, size ${ENV_SZ_HEX}, dev 1=SD)"
+log "Enabling env-in-MMC (offset ${ENV_OFF_HEX}, size ${ENV_SZ_HEX}, dev 0=SD)"
 ubcfg() { "$UBOOT_DIR/scripts/config" --file "$UBOOT_DIR/.config" "$@"; }
 ubcfg -d ENV_IS_NOWHERE -e ENV_IS_IN_MMC
 ubcfg --set-val ENV_OFFSET "$ENV_OFF_HEX"
 ubcfg --set-val ENV_SIZE   "$ENV_SZ_HEX"
-ubcfg --set-val SYS_MMC_ENV_DEV 1
+ubcfg --set-val SYS_MMC_ENV_DEV 0
 ubcfg -e CMD_EXT4 -e FS_EXT4 -e CMD_SETEXPR -e CMD_SAVEENV
 make -C "$UBOOT_DIR" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
 
