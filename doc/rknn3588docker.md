@@ -12,7 +12,7 @@ app 与服务。Apple Silicon 上 arm64 用户态**原生运行**（无 qemu）�
 
 | | 范围 |
 |---|---|
-| ✅ 模拟 | 应用/用户态层：Debian 系统、systemd 服务、`rauc`/`fw_printenv`/`busybox` 等工具、用户、内核模块树、配置文件 |
+| ✅ 模拟 | 应用/用户态层：Ubuntu 系统、systemd 服务、`rauc`/`fw_printenv`/`busybox` 等工具、用户、内核模块树、配置文件 |
 | ❌ 不模拟 | BootROM / U-Boot / 内核（Docker 共享**宿主内核**）、SD/eMMC 分区、串口、GPU/VPU 等硬件外设、A/B 真实切换 |
 
 适用：调试 app 逻辑、systemd 服务、依赖、脚本、`rauc`/`fw_env` 命令行为。

@@ -20,6 +20,16 @@ log "Applying config fragment (ext4/squashfs/overlay/loop)"
 "$KDIR/scripts/config" --file "$KDIR/.config" \
   -e EXT4_FS -e SQUASHFS -e SQUASHFS_XZ -e SQUASHFS_ZSTD \
   -e OVERLAY_FS -e BLK_DEV_LOOP -e CONFIGFS_FS
+
+# RK3588 display/HDMI stack: VOP2 -> Synopsys DesignWare HDMI-QP -> Samsung HDPTX PHY.
+# defconfig already enables VOP2 + the HDPTX PHY, but NOT the RK3588 HDMI-QP controller,
+# so HDMI stays blank without ROCKCHIP_DW_HDMI_QP (which auto-selects DRM_DW_HDMI_QP).
+# Requires kernel >= v6.13 (see KERNEL_REF in config.env); FBDEV emulation gives a
+# framebuffer console/login on the screen.
+log "Applying config fragment (RK3588 HDMI / DRM display)"
+"$KDIR/scripts/config" --file "$KDIR/.config" \
+  -m DRM_ROCKCHIP -e ROCKCHIP_VOP2 -e ROCKCHIP_DW_HDMI_QP \
+  -m PHY_ROCKCHIP_SAMSUNG_HDPTX -e DRM_FBDEV_EMULATION
 "${MAKE[@]}" olddefconfig
 
 log "Building Image + dtbs + modules (-j${NPROC})"

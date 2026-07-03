@@ -26,8 +26,8 @@
 | DDR 初始化 (TPL) | rkbin（闭源，唯一来源） | `rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.21` |
 | BL31 (ATF) | 主线 Trusted Firmware-A（源码编译） | v2.12.0 |
 | Bootloader | 主线 U-Boot（env-in-MMC） | v2025.01 |
-| Kernel | 主线 Linux LTS | v6.12 |
-| RootFS | Debian（debootstrap） | bookworm / arm64 |
+| Kernel | 主线 Linux（RK3588 HDMI 需 ≥v6.13） | v6.13 |
+| RootFS | Ubuntu（debootstrap） | noble 24.04 / arm64 |
 | A/B 升级 | RAUC + U-Boot env | rauc 1.11（构建）/ 1.9（目标） |
 | 启动介质 | TF/SD 卡 | ≥16GB |
 
@@ -90,7 +90,7 @@ debootstrap 1.0.134   rauc 1.11.3   nproc 6
 
 ### 容器运行约定
 
-**推荐：一条命令**——[build.sh](build.sh)（主机端）封装了 docker 参数（自动建镜像/卷、按需加 `--privileged`），无需再区分两套参数：
+**推荐：一条命令**——[build.sh](../build.sh)（主机端）封装了 docker 参数（自动建镜像/卷、按需加 `--privileged`），无需再区分两套参数：
 ```bash
 ./build.sh all                 # 一键全量：bootloader→uboot→kernel→rootfs→app→image→rauc
 ./build.sh bootloader          # 单个部分
@@ -133,7 +133,7 @@ orangepi/
 │   ├── build.sh                #    -> output/{idbloader.img,u-boot.itb}
 │   └── env/uboot-env.txt       #    A/B 启动 env（BOOT_ORDER/BOOT_x_LEFT + 回滚）
 ├── kernel/build.sh             # ③ Image + dtb + modules
-├── rootfs/build.sh             # ④ Debian(debootstrap) -> 命名卷 rootfs
+├── rootfs/build.sh             # ④ Ubuntu(debootstrap) -> 命名卷 rootfs
 ├── app/                        # ⑤ 应用
 │   ├── apps/<name>/{bin,*.service,overlay}
 │   ├── install-apps.sh         #    把 apps/* 装进 rootfs
@@ -142,7 +142,7 @@ orangepi/
 │   ├── build.sh                #    编排器：env|bootloader|uboot|kernel|rootfs|app|image|rauc|all
 │   ├── lib.sh                  #    公共函数 + 加载 config + STATE_DIR
 │   ├── image.sh  rauc.sh       #    GPT A/B 镜像组装 / RAUC 升级包
-│   ├── docker/Dockerfile       #    ubuntu:24.04 构建环境 + debian-archive-keyring
+│   ├── docker/Dockerfile       #    ubuntu:24.04 构建环境 + ubuntu-keyring
 │   └── certs/                  #    RAUC 签名密钥（gitignore，勿泄露）
 ├── rk3588_docker_simulation/   # app 层 Docker 模拟（调试）
 ├── output/                     # 最终镜像/包（gitignore）
@@ -151,8 +151,8 @@ orangepi/
 
 ### 关键配置（config.env 摘录）
 ```bash
-UBOOT_REF="v2025.01"        TFA_REF="v2.12.0"        KERNEL_REF="v6.12"
-DEBIAN_SUITE="bookworm"     RKBIN_DDR_GLOB="bin/rk35/rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v*.bin"
+UBOOT_REF="v2025.01"        TFA_REF="v2.12.0"        KERNEL_REF="v6.13"
+UBUNTU_SUITE="noble"        RKBIN_DDR_GLOB="bin/rk35/rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v*.bin"
 IDBLOADER_OFFSET_SECTORS=64    UBOOT_ITB_OFFSET_SECTORS=16384
 ENV_OFFSET_BYTES=0xE00000      ENV_SIZE_BYTES=0x8000     PART_START_MIB=16
 ROOTFS_SIZE_MIB=2048           IMAGE_SIZE_MIB=4608     # 紧凑镜像~4.5GB，data 首启扩容
@@ -199,10 +199,11 @@ make INSTALL_MOD_PATH=staging modules_install
 ### ④ rootfs  `./build/build.sh rootfs`（需 `--privileged` + 命名卷）
 ```bash
 debootstrap --arch=arm64 --variant=minbase \
-  --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
+  --keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg \
+  --components=main,universe \
   --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,openssh-server,sudo,\
 ca-certificates,e2fsprogs,parted,busybox,libubootenv-tool,u-boot-tools,rauc,squashfs-tools,... \
-  bookworm /state/rootfs http://deb.debian.org/debian
+  noble /state/rootfs http://ports.ubuntu.com/ubuntu-ports
 ```
 随后在 chroot 内配置：解压内核模块、放 `/boot`、生成 RAUC 签名密钥与 `/etc/rauc/{system.conf,keyring.pem}`、`/etc/fw_env.config`、`fstab`、networkd、串口 getty、用户。
 - **产物**：`/state/rootfs`（638M，命名卷内）
@@ -257,7 +258,7 @@ rauc bundle --cert=build/certs/ca.cert.pem --key=build/certs/ca.key.pem bundle/ 
 | `all` | 上述全部（按序） | 一键 |
 | `env` / `help` | — | 打印配置 / 帮助（主机也能跑）|
 
-> 除 `env`/`help` 外，所有部分都必须在 **opi5-build 容器内**运行（用到 make/debootstrap/nproc 等）。主机端用 [build.sh](build.sh)（`./build.sh <part...>`）会自动进容器，无需手写 docker 命令；下面逐步展开的 `docker run …` 即 wrapper 内部所做。
+> 除 `env`/`help` 外，所有部分都必须在 **opi5-build 容器内**运行（用到 make/debootstrap/nproc 等）。主机端用 [build.sh](../build.sh)（`./build.sh <part...>`）会自动进容器，无需手写 docker 命令；下面逐步展开的 `docker run …` 即 wrapper 内部所做。
 
 ### docker run 包装与参数
 
@@ -324,9 +325,9 @@ docker run --rm -v "$PWD":/work -w /work opi5-build \
   bash -lc './build/build.sh kernel'
 ```
 `kernel/build.sh`：
-1. `fetch_git` **Linux**(v6.12)。
+1. `fetch_git` **Linux**(v6.13)。
 2. `make ARCH=arm64 defconfig`。
-3. `scripts/config` 叠加 `EXT4_FS/SQUASHFS/SQUASHFS_XZ/ZSTD/OVERLAY_FS/BLK_DEV_LOOP/CONFIGFS_FS`（RAUC 与 rootfs 需要）→ `olddefconfig`。
+3. `scripts/config` 叠加 `EXT4_FS/SQUASHFS/SQUASHFS_XZ/ZSTD/OVERLAY_FS/BLK_DEV_LOOP/CONFIGFS_FS`（RAUC 与 rootfs 需要）+ `ROCKCHIP_DW_HDMI_QP/ROCKCHIP_VOP2/PHY_ROCKCHIP_SAMSUNG_HDPTX`（RK3588 HDMI 显示）→ `olddefconfig`。
 4. `make -j$NPROC Image dtbs modules`。
 5. `make INSTALL_MOD_PATH=staging modules_install` → `tar` 成 `modules.tar.gz`。
    - `ARCH=arm64`：目标架构；`CROSS_COMPILE` 为空（原生 aarch64 编译）。
@@ -339,8 +340,8 @@ docker run --rm --privileged -e STATE_DIR=/state -v opi5-state:/state \
   bash -lc './build/build.sh rootfs'
 ```
 `rootfs/build.sh`（root + privileged，因 chroot/挂载）：
-1. `debootstrap --arch=arm64 --variant=minbase --keyring=... --include=<pkgs> bookworm /state/rootfs <mirror>`
-   - `--variant=minbase`：最小基础系统；`--include=`：一次装 systemd/openssh-server/sudo/rauc/busybox…；`--keyring=`：**强制校验** Debian 归档签名。
+1. `debootstrap --arch=arm64 --variant=minbase --keyring=... --components=main,universe --include=<pkgs> noble /state/rootfs <mirror>`
+   - `--variant=minbase`：最小基础系统；`--include=`：一次装 systemd/openssh-server/sudo/rauc/busybox…；`--components=main,universe`：universe 提供 rauc/htop/libubootenv-tool 等；`--keyring=`：**强制校验** Ubuntu 归档签名。
 2. 解压 `modules.tar.gz`；放 `/boot/{Image,dtb}`。
 3. 生成/复用 RAUC 密钥（`build/certs/`）；写 `/etc/rauc/{system.conf,keyring.pem}` 与 `/etc/fw_env.config`。
 4. 写 `hostname/hosts/fstab`（data 用 `x-systemd.makefs` 首启格式化）、networkd(DHCP)。
@@ -460,11 +461,13 @@ fw_printenv BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
 | 问题 | 现象 | 修复 |
 |---|---|---|
 | DDR blob 文件名 | glob 匹配不到 `2736MHz` | 实为 `lp5_2400MHz`；`v*` 排除 `eyescan` |
-| 供应链安全 | debootstrap `Cannot check Release signature` | 镜像加 `debian-archive-keyring` + `--keyring=` 强制验签 |
+| 供应链安全 | debootstrap `Cannot check Release signature` | 镜像加 `ubuntu-keyring` + `--keyring=` 强制验签 |
 | **virtiofs 不支持 mknod/chown** | debootstrap `tar failed`（解包 apt） | rootfs 改建于 **Docker 命名卷** `opi5-state`（真实 ext4），引入 `STATE_DIR` |
-| systemd-resolved | `systemctl enable` 报 unit 不存在 | bookworm 中为独立包，加入 `--include` |
+| systemd-resolved | `systemctl enable` 报 unit 不存在 | noble 中为独立包，加入 `--include` |
+| arm64 包源 | debootstrap `Couldn't download ... Packages` | Ubuntu arm64 在 `ports.ubuntu.com/ubuntu-ports`（非 `archive.ubuntu.com`）；`rauc/htop` 等在 `universe`，加 `--components=main,universe` |
 | mkenvimage 缺失 | `command not found` | 用 U-Boot 编译产物 `build/u-boot/tools/mkenvimage` |
 | 容器内 loop 分区 | `losetup -P` 不建分区节点 | 验证用 `mount -o loop,offset=$((sector*512))` |
+| HDMI 无显示 | 串口/SSH 正常，屏幕全黑 | v6.12 无 RK3588 显示支持（驱动+DT 均缺）；`KERNEL_REF≥v6.13` + `-e ROCKCHIP_DW_HDMI_QP`；`console=tty1` 让启动日志上屏 |
 | rauc info | virtiofs 报 `unsafe filesystem` | 先复制到 `/tmp`（真实 fs）再 `rauc info` |
 | 长构建无输出 | sync 终端不回显 | `tee` 写日志 + `grep` 查完成标记，或用 async 模式 |
 

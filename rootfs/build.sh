@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P3: Debian (bookworm, arm64) rootfs via debootstrap.
+# P3: Ubuntu (noble 24.04, arm64) rootfs via debootstrap.
 # Produces a configured staging tree at build/rootfs (consumed by P4/P5).
 # MUST run as root inside a --privileged opi5-build container (chroot + bind mounts).
 source "$(dirname "$0")/../build/lib.sh"
@@ -30,11 +30,20 @@ cleanup
 rm -rf "$ROOTFS"; mkdir -p "$ROOTFS"
 
 # --- 1) base system ---
-log "debootstrap ${DEBIAN_SUITE} (arm64, native)"
+log "debootstrap ${UBUNTU_SUITE} (arm64, native)"
 debootstrap --arch=arm64 --variant=minbase \
-  --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
+  --keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg \
+  --components="$UBUNTU_COMPONENTS" \
   --include=systemd-sysv,systemd-resolved,dbus,udev,kmod,iproute2,iputils-ping,net-tools,openssh-server,sudo,ca-certificates,curl,wget,e2fsprogs,parted,cloud-guest-utils,python3,python3-venv,procps,pciutils,usbutils,nano,vim,less,htop,busybox,libubootenv-tool,u-boot-tools,rauc,squashfs-tools \
-  "$DEBIAN_SUITE" "$ROOTFS" "$DEBIAN_MIRROR"
+  "$UBUNTU_SUITE" "$ROOTFS" "$UBUNTU_MIRROR"
+
+# --- 1b) apt sources: Ubuntu ports, all components across release/-updates/-security
+#         (on arm64 the -security pocket is served from ports.ubuntu.com too) ---
+cat > "$ROOTFS/etc/apt/sources.list" <<EOF
+deb ${UBUNTU_MIRROR} ${UBUNTU_SUITE} main restricted universe multiverse
+deb ${UBUNTU_MIRROR} ${UBUNTU_SUITE}-updates main restricted universe multiverse
+deb ${UBUNTU_MIRROR} ${UBUNTU_SUITE}-security main restricted universe multiverse
+EOF
 
 # --- 2) kernel modules + /boot ---
 log "Installing kernel ${KREL} modules + /boot"

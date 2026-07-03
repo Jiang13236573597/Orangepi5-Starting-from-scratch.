@@ -1,6 +1,6 @@
 # RK3588 app-layer simulation image.
 #
-# The base layer (rk3588-sim:base) is the EXACT Debian arm64 rootfs produced by
+# The base layer (rk3588-sim:base) is the EXACT Ubuntu arm64 rootfs produced by
 # the main build pipeline, imported via `docker import`. Docker shares the host
 # kernel, so this simulates the *application / userspace* layer only — for
 # debugging app code and services without flashing hardware. On Apple Silicon

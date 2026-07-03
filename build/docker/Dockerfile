@@ -23,10 +23,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rauc squashfs-tools \
     && rm -rf /var/lib/apt/lists/*
 
-# Debian archive keyring so debootstrap can verify the Release signature of the
-# Debian suite (supply-chain integrity). Separate layer to keep the cache above.
+# Ubuntu archive keyring so debootstrap can verify the Release signature of the
+# Ubuntu suite (supply-chain integrity). Separate layer to keep the cache above.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    debian-archive-keyring gnupg \
+    ubuntu-keyring gnupg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work

@@ -37,7 +37,7 @@ Orange Pi 5 build orchestrator —  ./build/build.sh <part>
   bootloader   DDR(rkbin) + TF-A BL31        -> .cache/firmware/
   uboot        U-Boot (env-in-MMC)           -> output/{idbloader.img,u-boot.itb}
   kernel       Linux Image + DTB + modules   -> output/kernel/
-  rootfs       Debian rootfs (debootstrap)   -> rootfs (state volume)
+  rootfs       Ubuntu rootfs (debootstrap)   -> rootfs (state volume)
   app          install app/apps/* into rootfs
   image        GPT A/B image assembly        -> output/*.img.xz
   rauc         signed RAUC update bundle      -> output/*.raucb
