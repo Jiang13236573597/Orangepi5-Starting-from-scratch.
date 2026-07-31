@@ -1,0 +1,85 @@
+# Orange Pi 5 (RK3588S) build configuration — single source of truth.
+# Loaded by build/lib.py (Python port of the old config.env). Edit versions/sizes here.
+# TOML integers accept hex (0xE00000). Access in Python as CFG.<section>.<key>.
+
+[board]
+# Target board. Both Orange Pi 5 and 5 Pro are RK3588S/arm64 and share the DDR blob,
+# but each needs its own U-Boot defconfig + kernel DTB, so an image is per-board (pick
+# one board per build). Easiest: pass `uv run make.py --board orangepi-5-pro <parts>`
+# (overrides the values below). Or edit the four values here to the Pro variants shown
+# in the trailing comments. Caveats: the Pro DTB must exist in the pinned kernel
+# ([kernel] ref) and the Pro defconfig in the pinned U-Boot ([uboot] ref); on the 5 Pro
+# confirm the SD is still mmc0 (it has eMMC) — adjust uboot-env.txt mmcdev if not.
+board           = "orangepi-5"                      # Pro: "orangepi-5-pro"
+soc             = "rk3588s"
+uboot_defconfig = "orangepi-5-rk3588s_defconfig"    # Pro: "orangepi-5-pro-rk3588s_defconfig"
+kernel_dtb      = "rockchip/rk3588s-orangepi-5.dtb" # Pro: "rockchip/rk3588s-orangepi-5-pro.dtb"
+compatible      = "orangepi-5-rk3588s"              # RAUC compatible; Pro: "orangepi-5-pro-rk3588s"
+arch            = "arm64"
+# Native build inside an arm64 container: leave empty.
+# x86_64 host container: "aarch64-linux-gnu-".  Env var CROSS_COMPILE overrides this.
+cross_compile   = ""
+
+[uboot]
+repo = "https://github.com/u-boot/u-boot.git"
+ref  = "v2025.01"
+
+[tfa]
+# BL31: by default build mainline Trusted Firmware-A from source.
+repo = "https://github.com/ARM-software/arm-trusted-firmware.git"
+ref  = "v2.12.0"
+# true = use the prebuilt rkbin BL31 blob instead of building mainline TF-A.
+use_rkbin_bl31 = false
+
+[rkbin]
+# DDR-init TPL is closed-source and ONLY available here (no mainline option).
+repo = "https://github.com/rockchip-linux/rkbin.git"
+ref  = "master"
+# Orange Pi 5 = LPDDR4X; 2112/2400MHz blob. 'v*' excludes the *_eyescan_* debug variants.
+ddr_glob  = "bin/rk35/rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v*.bin"
+bl31_glob = "bin/rk35/rk3588_bl31_v*.elf"
+
+[kernel]
+repo = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+# RK3588 HDMI (VOP2 + Synopsys dw-hdmi-qp + Samsung HDPTX PHY) first landed in mainline
+# v6.13, but its HDMI-QP DDC/EDID read was flaky there ("i2c read timed out" -> "Sink
+# doesn't support RGB" -> blank screen). Newer stable improves the DDC and also carries
+# the Orange Pi 5 Pro device tree. Use >= v6.15 (bump higher if HDMI is still unstable).
+ref       = "v6.15"
+defconfig = "defconfig"
+
+[rootfs]
+# arm64 Ubuntu packages live on ports.ubuntu.com (NOT archive.ubuntu.com);
+# 'universe' provides rauc/rauc-service/libubootenv-tool.
+suite      = "noble"                               # Ubuntu 24.04 LTS
+# Mirror used by debootstrap AND written into the device's /etc/apt/sources.list.
+# Switched to a domestic (CN) ports mirror because ports.ubuntu.com is slow/flaky
+# here and stalls debootstrap. Original upstream + alternatives kept for easy revert:
+#   http://ports.ubuntu.com/ubuntu-ports              (upstream / original — restore to revert)
+#   https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports (Tsinghua)
+#   http://mirrors.aliyun.com/ubuntu-ports            (Aliyun)
+mirror     = "http://mirrors.ustc.edu.cn/ubuntu-ports"   # USTC (fast in CN)
+components = "main,universe"
+hostname   = "orangepi5"
+user       = "kaijjian"
+# Login/root password defaults live in build/parts/rootfs.py
+# (override via env ROOTFS_PASSWORD / ROOT_PASSWORD).
+
+[storage]
+# SD card, 512-byte sectors.
+sector_bytes             = 512
+idbloader_offset_sectors = 64          # 32 KiB — TPL+SPL (idbloader.img)
+uboot_itb_offset_sectors = 16384       # 8 MiB  — BL31+U-Boot (u-boot.itb)
+env_offset_bytes         = 0xE00000    # 14 MiB — U-Boot env (must match CONFIG_ENV_OFFSET)
+env_size_bytes           = 0x8000      # 32 KiB
+part_start_mib           = 16          # first GPT partition begins at 16 MiB
+
+[partition]
+# A/B rootfs slots + shared 'data' (takes the rest). 2 GiB/slot for the ~0.7 GiB rootfs.
+rootfs_size_mib = 2048
+
+[image]
+name = "orangepi5-ab.img"
+# Compact ~4.5 GiB: rootfs_a(2G) + rootfs_b(2G, empty) + data(~0.5G). The data partition
+# auto-grows to fill the card on first boot (grow-data.service).
+size_mib = 4608

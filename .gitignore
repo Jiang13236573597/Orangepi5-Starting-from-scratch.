@@ -10,3 +10,8 @@
 /build/certs/*.key
 /build/certs/*.pem
 *.secret
+
+# Python / uv (build system). uv.lock IS committed (reproducible env).
+__pycache__/
+*.pyc
+/.venv/

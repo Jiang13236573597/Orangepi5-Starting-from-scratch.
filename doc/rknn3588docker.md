@@ -3,7 +3,7 @@
 把主构建流水线产出的 **rootfs（应用/用户态层）** 打包成 Docker 镜像并运行，用于**无硬件**快速调试
 app 与服务。Apple Silicon 上 arm64 用户态**原生运行**（无 qemu）。
 
-> 目录：`rk3588_docker_simulation/`
+> 目录：`rk3588_docker_simulation/`（Dockerfile + .dockerignore）；构建/运行逻辑在 [build/sim.py](../build/sim.py)，经 `uv run make.py sim` 调用（早期为 `build.sh`+`run.sh`，已移植）。
 > 镜像：`rk3588-sim:base`（导入的原始 rootfs） / `rk3588-sim:latest`（叠加模拟调整）
 
 ---
@@ -12,20 +12,20 @@ app 与服务。Apple Silicon 上 arm64 用户态**原生运行**（无 qemu）�
 
 | | 范围 |
 |---|---|
-| ✅ 模拟 | 应用/用户态层：Ubuntu 系统、systemd 服务、`rauc`/`fw_printenv`/`busybox` 等工具、用户、内核模块树、配置文件 |
+| ✅ 模拟 | 应用/用户态层：Ubuntu 系统、systemd 服务、`rauc`/`fw_printenv` 等已安装工具、用户、内核模块树、配置文件 |
 | ❌ 不模拟 | BootROM / U-Boot / 内核（Docker 共享**宿主内核**）、SD/eMMC 分区、串口、GPU/VPU 等硬件外设、A/B 真实切换 |
 
-适用：调试 app 逻辑、systemd 服务、依赖、脚本、`rauc`/`fw_env` 命令行为。
-不适用：bootloader/内核/驱动/真实 A/B 升级——这些仍需真机或主流程 Phase 6。
+适用：调试 app 逻辑、systemd 服务、依赖、脚本，以及查看 RAUC/fw_env 的配置和命令是否存在。
+不适用：bootloader/内核/驱动、真实块设备读写或 A/B 升级——这些仍需真机验证。模拟镜像会主动 mask `rauc.service`，也没有 `/dev/mmcblk0`。
 
 ---
 
 ## 2. 前置条件
 
-- 已构建好构建镜像 `opi5-build`（见 `rknn3588build.md` Phase 0）。
+- 已构建好构建镜像 `opi5-build`（见 [rknn3588build.md](rknn3588build.md)“构建环境准备”）。
 - 已产出 rootfs，二选一：
-  - **命名卷** `opi5-state`（含 `/state/rootfs`，来自 Phase 3）— 默认源。
-  - **RAUC 包** `output/orangepi5-update.raucb`（来自 Phase 5）— 备选源。
+  - **命名卷** `opi5-state`（含 `/state/rootfs`，来自 `rootfs`/`app` part）— 默认源。
+  - **RAUC 包** `output/orangepi5-update.raucb`（来自 `rauc` part）— 备选源。
 
 ---
 
@@ -35,11 +35,11 @@ app 与服务。Apple Silicon 上 arm64 用户态**原生运行**（无 qemu）�
 flowchart LR
     A["rootfs<br/>(opi5-state 卷 或 .raucb)"] -->|tar 流 + docker import| B["rk3588-sim:base"]
     B -->|docker build<br/>模拟调整层| C["rk3588-sim:latest"]
-    C -->|run.sh| D1["shell 模式<br/>app 层调试"]
-    C -->|run.sh --systemd| D2["systemd init<br/>服务全起"]
+    C -->|make.py sim| D1["shell 模式<br/>app 层调试"]
+    C -->|make.py sim systemd| D2["systemd init<br/>服务全起"]
 ```
 
-rootfs 通过 `docker import` **流式**导入（不进构建上下文，避免 600M+ 拷贝）。
+rootfs 通过 `docker import` **流式**导入，不进入 Docker build context，避免复制一整棵 RootFS。
 
 ---
 
@@ -47,15 +47,15 @@ rootfs 通过 `docker import` **流式**导入（不进构建上下文，避免 
 
 ```bash
 # 默认：从命名卷 opi5-state 取 rootfs
-./rk3588_docker_simulation/build.sh
+uv run make.py sim build
 
 # 备选：从 RAUC 包解出 rootfs.tar（unsquashfs）
-./rk3588_docker_simulation/build.sh bundle
+uv run make.py sim build bundle
 ```
 
-产物：
+产物（体积取决于当前 RootFS）：
 ```
-rk3588-sim:base     # 原始 rootfs（≈189MB content）
+rk3588-sim:base     # 原始 rootfs
 rk3588-sim:latest   # 叠加模拟调整后，供运行
 ```
 
@@ -65,13 +65,13 @@ rk3588-sim:latest   # 叠加模拟调整后，供运行
 
 ```bash
 # 1) 交互 shell —— 直接进入 app 层调试（默认）
-./rk3588_docker_simulation/run.sh
+uv run make.py sim
 
 # 2) 完整 systemd init —— 服务像真机一样启动（后台）
-./rk3588_docker_simulation/run.sh --systemd
+uv run make.py sim systemd
 
 # 3) 挂载你的 app 源码进容器（/opt/app）
-APP_DIR=/path/to/app ./rk3588_docker_simulation/run.sh
+APP_DIR=/path/to/app uv run make.py sim
 ```
 
 systemd 模式常用操作：
@@ -88,10 +88,10 @@ docker rm -f rk3588-sim              # 停止并删除
 **shell 和 `--systemd` 两种模式启动时都会自动弹出一个小 Terminal 窗口**，实时显示容器在屏幕上的输出：
 
 ```bash
-./rk3588_docker_simulation/run.sh                    # shell 模式：弹窗镜像 bash 会话输出
-./rk3588_docker_simulation/run.sh --systemd          # systemd 模式：弹窗跟随 journal
-POPUP=0 ./rk3588_docker_simulation/run.sh            # 启动但不弹窗
-./rk3588_docker_simulation/run.sh --popup            # 给已运行的容器单独再开一个弹窗
+uv run make.py sim                    # shell 模式：弹窗镜像 bash 会话输出
+uv run make.py sim systemd            # systemd 模式：弹窗跟随 journal
+POPUP=0 uv run make.py sim            # 启动但不弹窗
+uv run make.py sim popup             # 给已运行的容器单独再开一个弹窗
 ```
 
 - 弹窗会**先等待容器就绪**，再按 PID1 是否为 systemd 自动选择跟随方式：
@@ -110,25 +110,28 @@ POPUP=0 ./rk3588_docker_simulation/run.sh            # 启动但不弹窗
 | 删除 `serial-getty@ttyS2` | 容器内无串口设备 |
 | 删除 `/etc/fstab` 中 data 分区项 | 容器内无该块设备（原 `nofail` 也不会阻塞） |
 | `mask` `systemd-networkd`/`systemd-resolved`/`rauc`（→ `/dev/null`） | 网络/DNS 交给 Docker；RAUC 无真实 A/B 槽 |
-| 凭据沿用 rootfs（用户 `kaijjian`、root 密码），不再覆盖 | 与设备一致 |
+| 凭据沿用 rootfs，不再覆盖 | 与本次 RootFS 构建一致 |
 | `/etc/resolv.conf` 不动 | Docker 运行时会 bind-mount 自己的 DNS 覆盖该路径 |
 
-> 默认登录：容器内 `docker exec`/shell 即 **root**；SSH/用户登录 `kaijjian/123456`（sudo），root 密码 `3597`（仅开发用，与设备一致）。
+> 容器内 `docker exec`/shell 直接是 **root**。若 RootFS 使用默认开发凭据，则 SSH/用户登录是 `kaijjian/123456`（sudo）、root 密码 `3597`；若构建时覆盖了密码，模拟镜像会原样继承。
 
 ---
 
-## 7. 验证结果（已通过）
+## 7. 构建后验证
 
+```bash
+docker run --rm rk3588-sim:latest cat /etc/os-release
+docker run --rm rk3588-sim:latest uname -m
+docker run --rm rk3588-sim:latest rauc --version
+docker run --rm rk3588-sim:latest fw_printenv -V
+docker run --rm rk3588-sim:latest sh -c 'cat /etc/rauc/system.conf; ls /lib/modules'
+
+uv run make.py sim systemd
+docker exec rk3588-sim systemctl is-active ssh hello.service otaweb.service
+docker exec rk3588-sim systemctl is-system-running
 ```
-PRETTY_NAME   Debian GNU/Linux 12 (bookworm)
-arch          kernel aarch64 / rootfs arm64   （原生 arm64）
-tooling       rauc 1.8 + /usr/bin/fw_printenv
-rauc conf     compatible=orangepi-5-rk3588s, bootname A/B
-user          orangepi (sudo, dialout)
-busybox       /bin/busybox 可用（用法：busybox <applet>，如 busybox sh / busybox vi）
-modules       /lib/modules/6.12.0-dirty
-systemd 模式   ssh active（is-system-running=degraded，容器内正常）
-```
+
+应看到 Ubuntu 24.04/noble 的 RootFS、`aarch64` 用户态、与 `output/kernel/kernel-release.txt` 对应的模块目录，以及当前板型的 RAUC compatible。容器缺少硬件 unit 时 `is-system-running` 可能是 `degraded`，应结合具体失败 unit 判断。
 
 ---
 
@@ -140,12 +143,12 @@ docker run --rm rk3588-sim:latest rauc --version
 docker run --rm rk3588-sim:latest bash -lc 'cat /etc/rauc/system.conf'
 
 # 进 systemd 容器排查某个服务
-./rk3588_docker_simulation/run.sh --systemd
+uv run make.py sim systemd
 docker exec -it rk3588-sim systemctl status ssh
 docker exec -it rk3588-sim journalctl -b --no-pager | tail
 
 # 把本机 app 目录挂进去跑/调
-APP_DIR="$PWD/myapp" ./rk3588_docker_simulation/run.sh
+APP_DIR="$PWD/myapp" uv run make.py sim
 #   -> 容器内 /opt/app
 ```
 
@@ -156,16 +159,19 @@ APP_DIR="$PWD/myapp" ./rk3588_docker_simulation/run.sh
 | 问题 | 修复 |
 |---|---|
 | `docker build` 中 `rm /etc/resolv.conf: Device or resource busy` | 该文件被 Docker bind-mount，无法删；**不处理**，运行时 Docker 自动覆盖符号链接 |
-| macOS 自带 bash 3.2 + `set -u` 下空数组报 `unbound variable` | 用 `${EXTRA[@]+"${EXTRA[@]}"}` 守卫展开 |
 | 构建上下文过大 | rootfs 走 `docker import` 流式导入，`.dockerignore` 排除一切，上下文仅 Dockerfile |
 
 ---
 
 ## 10. 重新生成
 
-源 rootfs 更新后（重跑 Phase 3）即可刷新模拟镜像：
+源 rootfs 更新后（重跑 `rootfs`，需要应用时再跑 `app`）即可刷新模拟镜像：
 ```bash
-./rk3588_docker_simulation/build.sh        # 重新 import + build
+uv run make.py sim build        # 重新 import + build
 docker rm -f rk3588-sim 2>/dev/null || true
-./rk3588_docker_simulation/run.sh          # 再次运行
+uv run make.py sim          # 再次运行
 ```
+
+---
+
+*更新于 2026-07-16；模拟内容取决于最近一次导入的 RootFS。*

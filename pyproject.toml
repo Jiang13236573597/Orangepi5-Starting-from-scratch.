@@ -1,0 +1,12 @@
+[project]
+name = "opi5-build"
+version = "0.1.0"
+description = "Orange Pi 5 (RK3588S) A/B image build system (Python + uv, replaces the shell scripts)"
+requires-python = ">=3.11"
+# The build system only orchestrates external tools (make, debootstrap, dd, rauc, ...)
+# via subprocess, so it needs no third-party Python packages — stdlib only.
+dependencies = []
+
+[tool.uv]
+# This is an application, not a library: uv should not try to build/install it.
+package = false

@@ -7,6 +7,7 @@
 # SD on this board (no eMMC) is mmc 0 (U-Boot) / mmcblk0 (Linux); DT alias mmc0 = &sdmmc.
 
 baudrate=1500000
+# fdtfile is overwritten by the image part to match [board] kernel_dtb (config.toml).
 fdtfile=rk3588s-orangepi-5.dtb
 mmcdev=0
 console=ttyS2,1500000n8

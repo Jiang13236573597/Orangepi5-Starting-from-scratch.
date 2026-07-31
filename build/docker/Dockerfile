@@ -19,8 +19,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     debootstrap qemu-user-static binfmt-support \
     # partitioning / image assembly
     parted gdisk dosfstools e2fsprogs mtools kpartx udev fdisk fakeroot sudo \
-    # A/B update tooling
-    rauc squashfs-tools \
+    # A/B update tooling + bmap (flash only used blocks, skip empty regions)
+    rauc squashfs-tools bmap-tools \
     && rm -rf /var/lib/apt/lists/*
 
 # Ubuntu archive keyring so debootstrap can verify the Release signature of the
@@ -28,6 +28,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ubuntu-keyring gnupg \
     && rm -rf /var/lib/apt/lists/*
+
+# uv — Python build-system runner (official static binary), used by make.py:
+#   `uv run make.py <part>`. The project venv goes to a container-local path
+#   (UV_PROJECT_ENVIRONMENT) rather than the virtiofs /work bind mount, and uv
+#   uses only the container's system python3 (no network Python downloads).
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+ENV UV_PROJECT_ENVIRONMENT=/opt/opi5-venv \
+    UV_PYTHON_PREFERENCE=only-system \
+    UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /work
 CMD ["/bin/bash"]
